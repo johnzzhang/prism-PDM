@@ -1,23 +1,32 @@
-# Tiny Tapeout project information (Wokwi project)
+# Tiny Tapeout project information
 project:
-  wokwi_id: "479980377293252609" # Set this to the ID of your Wokwi project (the number from the project's URL)
-  title: "Tiny Tapeout Template 2026-11-6" # Project title
-  author: "John Z. Zhang" # Your name
-  discord: "johnzzhang" # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
-  description: "Initials" # One line description of what your project does
-  language: "Wokwi" # other examples include SystemVerilog, Amaranth, VHDL, etc
-  clock_hz: 0 # Clock frequency in Hz (or 0 if not applicable)
+  title:        "Prism"      # Project title
+  author:       "John Z. Zhang"      # Your name
+  discord:      "johnzzhang"      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
+  description:  "A prism disperses white light into a rainbow that traces live audio from a PDM microphone"      # One line description of what your project does
+  language:     "Verilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
+  clock_hz:     25175000       # Clock frequency in Hz (or 0 if not applicable)
 
   # How many tiles your design occupies? A single tile is about 167x108 uM.
-  tiles: "1x1" # Valid values: 1x1, 1x2, 2x2, 3x2, 4x2, 6x2 or 8x2
+  tiles: "1x1"          # Valid values: 1x1, 1x2, 2x2, 3x2, 4x2, 6x2 or 8x2
+
+  # Your top module name must start with "tt_um_". Make it unique by including your github username:
+  top_module:  "tt_um_johnzzhang_prism"
+
+  # List your project's source files here.
+  # Source files must be in ./src and you must list each source file separately, one per line.
+  # Don't forget to also update `PROJECT_SOURCES` in test/Makefile.
+  source_files:
+    - "project.v"
+    - "hvsync_generator.v"
 
 # The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
 # This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).
 pinout:
   # Inputs
-  ui[0]: "enable"
-  ui[1]: "J"
-  ui[2]: "Z"
+  ui[0]: "PDM sample edge (0 = end of CLK high, 1 = end of CLK low)"
+  ui[1]: "Gain select bit 0"
+  ui[2]: "Gain select bit 1"
   ui[3]: ""
   ui[4]: ""
   ui[5]: ""
@@ -25,19 +34,19 @@ pinout:
   ui[7]: ""
 
   # Outputs
-  uo[0]: "1"
-  uo[1]: "2"
-  uo[2]: "3"
-  uo[3]: "4"
-  uo[4]: "5"
-  uo[5]: ""
-  uo[6]: ""
-  uo[7]: "8"
+  uo[0]: "R1"
+  uo[1]: "G1"
+  uo[2]: "B1"
+  uo[3]: "VSync"
+  uo[4]: "R0"
+  uo[5]: "G0"
+  uo[6]: "B0"
+  uo[7]: "HSync"
 
   # Bidirectional pins
-  uio[0]: ""
-  uio[1]: ""
-  uio[2]: ""
+  uio[0]: "PDM mic CLK (out, 1.57 MHz)"
+  uio[1]: "PDM mic DAT (in)"
+  uio[2]: "PDM mic SEL (out, low)"
   uio[3]: ""
   uio[4]: ""
   uio[5]: ""
