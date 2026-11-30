@@ -4,9 +4,9 @@
  *
  * Racing the beam, every screen row is a moment in time (one row = 31.8 us),
  * so each row of the rainbow is shifted sideways by the audio sample taken
- * just before that row is drawn. The fan's colour bands therefore trace the
- * actual waveform down the screen (~10 ms of audio per frame), with the
- * swing growing with distance from the prism. No sample buffer is needed.
+ * just before that row is drawn. The slanted colour bands therefore ripple
+ * with the actual waveform, the swing growing with distance from the prism.
+ * The brightness of all the light follows the loudness. No sample buffer.
  *
  * Microphone wiring (uio PMOD, top row):
  *   uio[0]  out  PDM CLK  (25.175 MHz / 16 = 1.57 MHz)
@@ -111,100 +111,135 @@ module tt_um_johnzzhang_prism(
   end
 
   // =====================================================================
-  // Scene
-  //   prism : apex (260,70), base y = 230, faces slope 5/8 (half base 100)
-  //   white beam rises into the left face at (210,150), crosses parallel to
-  //   the base (minimum deviation) and leaves the right face at (310,150).
-  //   rainbow: from (310,150); at row h = y-150 it spans
-  //            x = 310 + 3h/4 + D ... 310 + 11h/4 + D   in 8 bands of h/4
-  //            D = arow * h / 512 (audio swing grows away from the prism)
+  // Scene (album-cover style: black field, outlined prism, six bands)
+  //   prism  : apex (320,130), base y = 338, faces slope 9/16 (half base 117)
+  //   beam   : rises along 4y + x = 1204 into the left face at (260,236)
+  //   inside : faint white wedge spreading from the entry point
+  //   rainbow: virtual apex (300,236) behind the right face; at row h = y-236
+  //            x = 300 + 11h/4 + D ... 300 + 13h/2 + D, 6 bands of 5h/8,
+  //            clipped to outside the glass, so it leaves the face as a strip.
+  //            D = arow * h / 128: the per-row audio shift, growing with
+  //            distance, ripples the slanted bands up and down.
+  //   brightness of all light follows the audio loudness (peak envelope,
+  //   updated once per frame), rendered with 4x4 ordered dither.
   // =====================================================================
-  localparam [9:0] Y0 = 10'd150;
+  localparam [9:0] Y0 = 10'd236;
 
-  wire [9:0] ny   = pix_y + 10'd1;
-  wire       hbl  = (pix_x >= 10'd640);
-  wire [9:0] hfull = (hbl ? ny : pix_y) - Y0;  // row index below exit point
-  wire [8:0] h    = hfull[8:0];
-  wire _unused_h  = hfull[9];
-  wire row_ok = (pix_y > Y0) && (pix_y < 10'd480);
+  wire [9:0] ny    = pix_y + 10'd1;
+  wire       hbl   = (pix_x >= 10'd640);
+  wire [9:0] hfull = (hbl ? ny : pix_y) - Y0;  // row index below the apex
+  wire [6:0] h     = hfull[6:0];
+  wire _unused_h   = &{hfull[9:7]};
+  wire row_ok = (pix_y > Y0) && (pix_y < Y0 + 10'd128);
 
-  // ---- per-row: sample audio, D = arow*h/512 (serial, LSB first), fan start
+  // ---- per-row: D = arow*h/128 (serial, LSB first), fan start
   reg  [7:0] acc;      // signed product accumulator
   reg  [9:0] start;    // fan's left (violet) edge
-  reg  [9:0] r;        // band phase: 4*(x-start) mod h
-  reg  [3:0] k;        // current band, 8 = past the red edge
-  reg  [4:0] frame;
+  reg  [9:0] r;        // band phase: 8*(x-start) mod 5h
+  reg  [2:0] k;        // current band, 6 = past the red edge
 
-  wire [3:0] bidx  = pix_x[3:0] - 4'd1;      // 641..649 -> h bit 0..8
+  wire [2:0] bidx  = pix_x[2:0] - 3'd1;      // 641..647 -> h bit 0..6
   wire       hbit  = h[bidx];
   wire [8:0] msum  = {acc[7], acc} + (hbit ? {arow[7], arow} : 9'd0);
-  wire [9:0] r4    = r + 10'd4;
-  wire       fan_on = row_ok && !hbl && (pix_x >= start) && !k[3];
+  wire [9:0] h5    = {1'b0, h, 2'b00} + {3'b000, h};
+  wire [9:0] r8    = r + 10'd8;
+  wire       fan_run = row_ok && !hbl && (pix_x >= start) && (k < 3'd6);
+
+  // ---- loudness envelope -> brightness level (once per frame)
+  reg  [6:0] env;
+  reg  [3:0] lvl;
+  wire [6:0] mag = arow[7] ? ~arow[6:0] : arow[6:0];
 
   always @(posedge clk) begin
     if (~rst_n) begin
-      avg <= 13'd5156; acc <= 0; start <= 0; r <= 0; k <= 4'd8;
-      frame <= 0;
+      avg <= 13'd5156; acc <= 0; start <= 0; r <= 0; k <= 3'd6;
+      env <= 0; lvl <= 0;
     end else begin
       if (pix_x == 10'd640) begin
-        acc  <= 0;
+        acc <= 0;
         // DC tracker, ~7.9 kHz steps of 1 LSB
         if (pix_y[1:0] == 2'd0) avg <= arow[7] ? avg - 13'd1 : avg + 13'd1;
-        if (pix_y == 10'd480) frame <= frame + 5'd1;
-      end else if (pix_x > 10'd640 && pix_x < 10'd650) begin
+        // peak envelope: instant attack, ~130 ms decay
+        if (mag > env) env <= mag;
+        else if (pix_y[4:0] == 5'd0 && env != 7'd0) env <= env - 7'd1;
+        if (pix_y == 10'd480) lvl <= env[6:3];
+      end else if (pix_x > 10'd640 && pix_x < 10'd648) begin
         acc <= msum[8:1];                    // (acc + bit*a) >>> 1
       end else if (pix_x == 10'd650) begin
-        start <= 10'd310 + {1'b0, h} - {3'b000, h[8:2]} + {{2{acc[7]}}, acc};
+        // 300 + 2h + h/2 + h/4 + D
+        start <= 10'd300 + {2'b00, h, 1'b0} + {4'b0000, h[6:1]} + {5'b00000, h[6:2]}
+                 + {{2{acc[7]}}, acc};
         r <= 0;
         k <= 0;
-      end else if (fan_on) begin
-        if (r4 >= {1'b0, h}) begin
-          r <= r4 - {1'b0, h};
-          k <= k + 4'd1;
+      end else if (fan_run) begin
+        if (r8 >= h5) begin
+          r <= r8 - h5;
+          k <= k + 3'd1;
         end else begin
-          r <= r4;
+          r <= r8;
         end
       end
     end
   end
 
-  // ---- prism (8*|x-260| <= 5*(y-70), 70 <= y <= 230)
-  wire [9:0]  sx   = pix_x - 10'd260;
+  // ---- prism (16*|x-320| <= 9*(y-130), 130 <= y <= 338)
+  wire [9:0]  sx   = pix_x - 10'd320;
   wire [9:0]  ax   = sx[9] ? (10'd0 - sx) : sx;
-  wire [9:0]  t    = pix_y - 10'd70;
-  wire [12:0] lhs  = {ax, 3'b000};
-  wire [12:0] rhs  = {1'b0, t, 2'b00} + {3'b000, t};
-  wire in_y    = (pix_y >= 10'd70) && (pix_y <= 10'd230);
-  wire in_glass  = in_y && (lhs <= rhs);
-  wire edge_px = in_glass && ((lhs + 13'd20 > rhs) || (pix_y >= 10'd228));
+  wire [9:0]  t    = pix_y - 10'd130;
+  wire [13:0] lhs  = {ax, 4'b0000};
+  wire [13:0] rhs  = {1'b0, t, 3'b000} + {4'b0000, t};
+  wire in_y     = (pix_y >= 10'd130) && (pix_y <= 10'd338);
+  wire in_glass = in_y && (lhs <= rhs);
+  wire edge_px  = in_glass && ((lhs + 14'd36 > rhs) || (pix_y >= 10'd337));
 
-  // ---- white beam: incoming line 4y + x = 810, then horizontal in_glass
-  wire [11:0] bl   = {pix_y, 2'b00} + {2'b00, pix_x};
-  wire in_beam  = !in_glass && (pix_x < 10'd260) && (bl >= 12'd800) && (bl <= 12'd820);
-  wire mid_beam = in_glass && (pix_y >= Y0 - 10'd2) && (pix_y <= Y0 + 10'd2);
-  wire [5:0] ph = pix_x[5:0] - {frame, 1'b0};  // travelling brightness pulses
-  wire hot = ph[5];
-  wire _unused_ph = &{ph[4:0], msum[0]};
+  // ---- incoming beam (4y + x = 1204) and the wedge inside the glass
+  wire [11:0] bl  = {pix_y, 2'b00} + {2'b00, pix_x};
+  wire in_beam    = !in_glass && (pix_x < 10'd320) && (bl >= 12'd1198) && (bl <= 12'd1210);
+  wire [9:0] u    = pix_x - 10'd260;           // distance from the entry point
+  wire [9:0] v    = pix_y - Y0;
+  wire [12:0] v8  = {v, 3'b000};
+  wire [11:0] v4  = {v, 2'b00};
+  wire in_wedge   = in_glass && !u[9] && !v[9] &&
+                    (v8 >= {3'b000, u}) && (v4 <= {2'b00, u});
+  wire fan_px     = fan_run && !in_glass;
+
+  // ---- light colour, then loudness-scaled with ordered dither
+  reg  [5:0] ray;      // {R, G, B} of the light at this pixel, full brightness
+  always @* begin
+    ray = 6'd0;
+    if (in_wedge) ray = 6'b101010;
+    if (in_beam)  ray = 6'b111111;
+    if (fan_px) begin
+      case (k)
+        3'd0:    ray = {2'd2, 2'd0, 2'd3};  // violet
+        3'd1:    ray = {2'd0, 2'd1, 2'd3};  // blue
+        3'd2:    ray = {2'd0, 2'd3, 2'd0};  // green
+        3'd3:    ray = {2'd3, 2'd3, 2'd0};  // yellow
+        3'd4:    ray = {2'd3, 2'd1, 2'd0};  // orange
+        default: ray = {2'd3, 2'd0, 2'd0};  // red
+      endcase
+    end
+  end
+
+  wire [4:0] lsum  = {1'b0, lvl} + 5'd4;               // silence still glows faintly
+  wire [4:0] level = lsum[4] ? 5'd16 : lsum;           // 4..16 sixteenths
+  wire [3:0] bayer = {pix_x[0] ^ pix_y[0], pix_y[0], pix_x[1] ^ pix_y[1], pix_y[1]};
+
+  // c * level/16, dithered: (c*level + bayer) >> 4, never above 3
+  wire [5:0] l1 = {1'b0, level};
+  wire [5:0] l2 = {level, 1'b0};
+  wire [5:0] th = {2'b00, bayer};
+  wire [5:0] pr = (ray[5] ? l2 : 6'd0) + (ray[4] ? l1 : 6'd0) + th;
+  wire [5:0] pg = (ray[3] ? l2 : 6'd0) + (ray[2] ? l1 : 6'd0) + th;
+  wire [5:0] pb = (ray[1] ? l2 : 6'd0) + (ray[0] ? l1 : 6'd0) + th;
+
+  wire _unused_m = &{msum[0], pr[3:0], pg[3:0], pb[3:0]};
 
   always @* begin
     {R, G, B} = 6'd0;
     if (video_active) begin
-      if (in_glass)   {R, G, B} = {2'd0, 2'd1, 2'd1};
-      if (edge_px)  {R, G, B} = {2'd1, 2'd3, 2'd3};
-      if (mid_beam) {R, G, B} = 6'b111111;
-      if (in_beam)  {R, G, B} = hot ? 6'b111111 : 6'b101010;
-      if (fan_on) begin
-        case (k[2:0])
-          3'd0: {R, G, B} = {2'd2, 2'd0, 2'd3};  // violet
-          3'd1: {R, G, B} = {2'd0, 2'd0, 2'd3};  // blue
-          3'd2: {R, G, B} = {2'd0, 2'd2, 2'd3};  // sky
-          3'd3: {R, G, B} = {2'd0, 2'd3, 2'd0};  // green
-          3'd4: {R, G, B} = {2'd2, 2'd3, 2'd0};  // lime
-          3'd5: {R, G, B} = {2'd3, 2'd3, 2'd0};  // yellow
-          3'd6: {R, G, B} = {2'd3, 2'd1, 2'd0};  // orange
-          default: {R, G, B} = {2'd3, 2'd0, 2'd0}; // red
-        endcase
-      end
+      {R, G, B} = {pr[5:4], pg[5:4], pb[5:4]};
+      if (edge_px) {R, G, B} = 6'b101010;
     end
   end
 
