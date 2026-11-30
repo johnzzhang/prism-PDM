@@ -19,14 +19,16 @@ album cover. The rainbow is driven live by a PDM MEMS microphone in two ways:
   actual waveform. The shift is multiplied by the distance from the prism (a serial shift-and-add multiply during
   horizontal blanking), so the bands stay anchored at the prism and swing most at the far end.
 - **Loudness:** a peak envelope (instant attack, about 130 ms decay) sets the brightness of all the light (the
-  incoming beam, the glow inside the prism and the rainbow) once per frame. A 4x4 ordered dither gives 16
-  brightness steps from the 2-bit colour channels. In silence the light dims to a faint glow.
+  incoming beam, the glow inside the prism and the rainbow) once per frame. The light is drawn on a loudness-dependent
+  share of a 4x4 ordered dot pattern, giving 16 brightness steps. In silence the light dims to a faint glow.
 
 Audio path:
 
 - The microphone clock is the pixel clock divided by 16 (1.57 MHz), taken straight from the horizontal counter.
-- One scanline is exactly 800 clocks = 50 PDM bits, so a 3rd-order CIC decimator (R = 50, 17 bit) produces
-  exactly one sample per scanline, with its filter nulls at the line rate.
+- One scanline is exactly 800 clocks = 50 PDM bits. A 2nd-order sinc (triangle) decimator produces one sample per
+  scanline: the bits of each row are summed with rising weights (n) and falling weights (49 - n), and the rising
+  sum of the previous row plus the falling sum of the current row gives a triangle window over two rows. This has
+  the same response as a 2nd-order CIC filter with R = 50 but needs only three 11-bit accumulators.
 - A slow up/down counter tracks and removes the microphone's DC offset.
 - A selectable gain shift and saturation reduce the sample to 8 bits.
 
@@ -42,7 +44,7 @@ Inputs:
 | Pin      | Function |
 |----------|----------|
 | ui[0]    | DAT sample point. 0 (default) samples at the end of CLK high, which suits mics with SEL tied low. If the display shows only noise, set it to 1. |
-| ui[2:1]  | Gain: 0 = normal, 1 = x2 (quiet room), 2 = x1/4, 3 = x1/16 (loud music) |
+| ui[2:1]  | Gain: 0 = normal, 1 = x4 (quiet room), 2 = x1/2, 3 = x1/4 (loud music) |
 
 ## External hardware
 
