@@ -112,10 +112,10 @@ module tt_um_johnzzhang_prism(
 
   // =====================================================================
   // Scene (album-cover style: black field, outlined prism, six bands)
-  //   prism  : apex (320,130), base y = 338, faces slope 9/16 (half base 117)
-  //   beam   : rises along 4y + x = 1204 into the left face at (260,236)
+  //   prism  : apex (320,80), base y = 288, faces slope 9/16 (half base 117)
+  //   beam   : rises along 4y + x = 1004 into the left face at (260,186)
   //   inside : faint white wedge spreading from the entry point
-  //   rainbow: virtual apex (300,236) behind the right face; at row h = y-236
+  //   rainbow: virtual apex (300,186) behind the right face; at row h = y-186
   //            x = 300 + 11h/4 + D ... 300 + 13h/2 + D, 6 bands of 5h/8,
   //            clipped to outside the glass, so it leaves the face as a strip.
   //            D = arow * h / 128: the per-row audio shift, growing with
@@ -123,7 +123,7 @@ module tt_um_johnzzhang_prism(
   //   brightness of all light follows the audio loudness (peak envelope,
   //   updated once per frame), rendered with 4x4 ordered dither.
   // =====================================================================
-  localparam [9:0] Y0 = 10'd236;
+  localparam [9:0] Y0 = 10'd186;
 
   wire [9:0] ny    = pix_y + 10'd1;
   wire       hbl   = (pix_x >= 10'd640);
@@ -182,19 +182,19 @@ module tt_um_johnzzhang_prism(
     end
   end
 
-  // ---- prism (16*|x-320| <= 9*(y-130), 130 <= y <= 338)
+  // ---- prism (16*|x-320| <= 9*(y-80), 80 <= y <= 288)
   wire [9:0]  sx   = pix_x - 10'd320;
   wire [9:0]  ax   = sx[9] ? (10'd0 - sx) : sx;
-  wire [9:0]  t    = pix_y - 10'd130;
+  wire [9:0]  t    = pix_y - 10'd80;
   wire [13:0] lhs  = {ax, 4'b0000};
   wire [13:0] rhs  = {1'b0, t, 3'b000} + {4'b0000, t};
-  wire in_y     = (pix_y >= 10'd130) && (pix_y <= 10'd338);
+  wire in_y     = (pix_y >= 10'd80) && (pix_y <= 10'd288);
   wire in_glass = in_y && (lhs <= rhs);
-  wire edge_px  = in_glass && ((lhs + 14'd36 > rhs) || (pix_y >= 10'd337));
+  wire edge_px  = in_glass && ((lhs + 14'd36 > rhs) || (pix_y >= 10'd287));
 
-  // ---- incoming beam (4y + x = 1204) and the wedge inside the glass
+  // ---- incoming beam (4y + x = 1004) and the wedge inside the glass
   wire [11:0] bl  = {pix_y, 2'b00} + {2'b00, pix_x};
-  wire in_beam    = !in_glass && (pix_x < 10'd320) && (bl >= 12'd1198) && (bl <= 12'd1210);
+  wire in_beam    = !in_glass && (pix_x < 10'd320) && (bl >= 12'd998) && (bl <= 12'd1010);
   wire [9:0] u    = pix_x - 10'd260;           // distance from the entry point
   wire [9:0] v    = pix_y - Y0;
   wire [12:0] v8  = {v, 3'b000};
